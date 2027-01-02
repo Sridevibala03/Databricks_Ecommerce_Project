@@ -1,42 +1,44 @@
 # Databricks Ecommerce Project
 
-A Databricks project for building an ecommerce analytics data pipeline using Unity Catalog and the medallion architecture: raw data in Bronze, cleaned data in Silver, and analytics-ready data in Gold.
-
-## Current setup
-
-The repository currently includes a Databricks setup notebook that:
-
-- Creates the `ecommerce` catalog.
-- Creates the `bronze`, `silver`, and `gold` schemas.
-- Displays the schemas in the `ecommerce` catalog.
+A Databricks data-engineering project that builds an ecommerce analytics pipeline using Unity Catalog and the medallion architecture: raw data in Bronze, cleaned data in Silver, and analytics-ready data in Gold.
 
 ## Repository structure
 
 ```text
 .
 ├── 01_Setup/
-│   └── New Notebook 2027-01-01 18:03:36.ipynb
+│   └── 01_catalog_schema_setup.ipynb
+├── 1_medallion_processing_dim/
+│   └── 1_dim_bronze.ipynb
 └── README.md
 ```
+
+## Medallion architecture
+
+| Layer | Purpose | Current status |
+| --- | --- | --- |
+| **Bronze** | Store raw or lightly transformed source data. | Brand ingestion is implemented. |
+| **Silver** | Clean, validate, join, and standardize data. | Planned. |
+| **Gold** | Provide curated dimensions and facts for analytics and reporting. | Planned. |
 
 ## Prerequisites
 
 - A Databricks workspace with Unity Catalog enabled.
-- A catalog, schema, or SQL warehouse environment with permission to create catalogs and schemas.
-- Access to an interactive notebook compute environment.
+- Permission to create a catalog and schemas, or existing Unity Catalog objects that match the project names.
+- An interactive notebook compute environment.
+- A Unity Catalog volume for raw ecommerce data.
 
-## Getting started
+The account or service principal running the notebooks also needs `USE CATALOG` and `USE SCHEMA` privileges, along with table and volume permissions in the relevant catalogs and schemas.
 
-1. Clone or import this repository into your Databricks workspace.
-2. Open `01_Setup/New Notebook 2027-01-01 18:03:36.ipynb`.
-3. Attach a compute resource and run all cells.
-4. Confirm the setup by querying:
+## Setup
 
-```sql
-SHOW SCHEMAS IN ecommerce;
-```
+### 1. Import the repository
 
-The setup creates the following objects:
+Clone or import this repository into your Databricks workspace.
+
+### 2. Create the project objects
+
+Open `01_Setup/01_catalog_schema_setup.ipynb`, attach a compute resource, and run all cells. The notebook creates:
 
 ```text
 ecommerce
@@ -45,22 +47,74 @@ ecommerce
 └── gold
 ```
 
-## Medallion architecture
+Confirm the schemas by running:
 
-| Layer | Purpose |
-| --- | --- |
-| **Bronze** | Store raw or lightly transformed source data. |
-| **Silver** | Clean, validate, join, and standardize data. |
-| **Gold** | Provide curated dimensions and facts for analytics and reporting. |
+```sql
+SHOW SCHEMAS IN ecommerce;
+```
+
+### 3. Create the raw-data volume
+
+The Bronze brand notebook reads CSV files from `/Volumes/ecommerce/source_data/raw/brands/`. Create the source schema and volume if they do not already exist:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS ecommerce.source_data;
+CREATE VOLUME IF NOT EXISTS ecommerce.source_data.raw;
+```
+
+Upload brand CSV files under:
+
+```text
+/Volumes/ecommerce/source_data/raw/brands/
+```
+
+## Run the Bronze pipeline
+
+1. Open `1_medallion_processing_dim/1_dim_bronze.ipynb`.
+2. Attach the same interactive compute resource used for setup.
+3. Run all cells.
+
+The notebook:
+
+- Reads brand CSV files using an explicit Spark schema.
+- Adds `_source_file` and `ingested_at` metadata columns.
+- Writes the result to the Delta table `ecommerce.bronze.brz_brands`.
+
+The table write currently uses overwrite mode, so rerunning the notebook replaces the existing table data.
+
+Preview the result in SQL:
+
+```sql
+SELECT *
+FROM ecommerce.bronze.brz_brands
+LIMIT 20;
+```
+
+## Bronze table
+
+| Column | Data type | Description |
+| --- | --- | --- |
+| `brand_code` | `INTEGER` | Unique brand identifier; does not allow null values. |
+| `brand_name` | `STRING` | Brand name. |
+| `category_code` | `STRING` | Brand category code; does not allow null values. |
+| `_source_file` | `STRING` | Source file path added during ingestion. |
+| `ingested_at` | `TIMESTAMP` | Timestamp when the row was ingested. |
+
+## Troubleshooting
+
+- **Catalog, schema, table, or volume permission denied:** Grant the required Unity Catalog privilege to the user or service principal running the notebook.
+- **No files are found:** Confirm that the CSV files are in `/Volumes/ecommerce/source_data/raw/brands/` and that the volume path is valid.
+- **Table schema or data is unexpected:** Check the CSV headers and values against `brand_schema` in the Bronze notebook.
+- **Notebook fails because `ecommerce` is missing:** Run `01_catalog_schema_setup.ipynb` before the Bronze notebook.
 
 ## Project status
 
-This is an early-stage project. Catalog and schema initialization is complete, and ingestion, transformation, modeling, and reporting notebooks can be added next.
+Catalog and schema initialization are implemented, along with Bronze ingestion for brand data. Silver transformations, Gold fact and dimension models, data quality checks, orchestration, and reporting have not been implemented yet.
 
 ## Recommended next steps
 
-- Rename the setup notebook with a descriptive name, such as `01_catalog_and_schema_setup`.
-- Add raw ecommerce source data and a Bronze ingestion notebook.
-- Create Silver data-quality transformations.
-- Build Gold analytics tables and dashboards.
-- Document source data, table schemas, refresh frequency, and ownership.
+- Add more raw ecommerce data sources and corresponding Bronze ingestion notebooks.
+- Add Silver validation and deduplication rules.
+- Build Gold dimension and fact tables.
+- Implement data quality checks and pipeline orchestration.
+- Document source schemas, refresh frequency, data ownership, and expected service levels.
